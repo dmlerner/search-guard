@@ -27,6 +27,10 @@ def ev(tool, cwd=WORK, **ti):
     ev("Bash", command="grep -rn foo .", cwd=os.path.expanduser("~")),
     ev("Bash", command="cd ~/gdrive/life && grep -rIl 'wipe every leaf' . | head"),  # the real pzbp command shape
     ev("Bash", command=f"cd '{PROJ}' && cd .. && cd .. && rg foo"),
+    ev("Bash", command="find / -name metrics.db -path '*magic-todo*' 2>/dev/null"),  # n1d9
+    ev("Bash", command="DB=$(find / -name metrics.db | head -1)"),
+    ev("Bash", command="sudo bfs -S dfs / -name x"),
+    ev("Bash", command="fd metrics.db /"),
 ])
 def test_denied(event):
     assert sg.decide(event)
@@ -44,6 +48,9 @@ def test_denied(event):
     ev("Bash", command="ls ~ | grep foo"),
     ev("Bash", command="grep -r foo src/", cwd=LIFE),
     ev("Bash", command="cd ~/gdrive/life/health && grep -r foo ."),
+    ev("Bash", command="find / -xdev -name x"),
+    ev("Bash", command="find /home /etc -name x"),
+    ev("Bash", command="find . -name x"),
 ])
 def test_allowed(event):
     assert not sg.decide(event)

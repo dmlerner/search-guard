@@ -9,6 +9,7 @@ Denied (with a message pointing at narrower routes):
   - Grep tool whose search root is one of ROOTS (no path = the session cwd).
   - Bash commands whose first word is a recursive searcher (rg, ugrep, ag, ack, grep/egrep -r/-R) aimed at a
     root, or run with no path from a root cwd.
+  - find/bfs/fd starting at / without -xdev/-mount: they cross into /tank and spin up its HDDs (todo n1d9).
 Searching a project folder under life/ (life/projects/demo, ...) is fine. Glob is not blocked (names only).
 Bypass: SEARCH_GUARD=off in the command or the environment.
 
@@ -34,12 +35,20 @@ ROOTS = {
 }
 SEARCHERS = {"rg", "ugrep", "ug", "ag", "ack"}
 GREPS = {"grep", "egrep", "fgrep"}
+WALKERS = {"find", "bfs", "fd", "fdfind"}
 
 REASON = (
     "search-guard: that recursive search covers {root}, which is hundreds of GB (Drive life/ alone is 202 GB); "
     "it reads for minutes and slows the whole desktop (todo pzbp). Search the project folder it lives in "
     "(e.g. life/projects/demo), use `todo search <words>` for past tasks, or `claude-history` for past sessions. "
     "If you really need the whole tree, run it with SEARCH_GUARD=off in a subagent and say why."
+)
+
+
+FIND_REASON = (
+    "search-guard: a file search starting at / also walks the /tank HDD pool and spins the drives up, which "
+    "Alex can hear (todo n1d9). Name the folders (e.g. `find /home /etc -xdev ...`), add -xdev, or use "
+    "`locate`. If you really need the pool too, run it with SEARCH_GUARD=off and say why."
 )
 
 
@@ -66,7 +75,7 @@ def check_grep_tool(tool_input: dict, cwd: str) -> str | None:
 
 
 def _segments(command: str):
-    for seg in re.split(r"\|\||&&|[;|&\n]", command):
+    for seg in re.split(r"\|\||&&|\$\(|[;|&\n`]", command):
         try:
             toks = shlex.split(seg)
         except ValueError:
@@ -89,6 +98,11 @@ def check_bash(command: str, cwd: str) -> str | None:
         args = toks[1:]
         if prog in ("cd", "pushd"):  # `cd ~/gdrive/life && grep -r x .` was the pzbp incident
             cwd = _canon(args[0] if args else HOME, cwd)
+            continue
+        if prog in WALKERS:
+            if not {"-xdev", "-mount", "--one-file-system", "--xdev", "--mount"} & set(args) and any(
+                    a.startswith("/") and os.path.normpath(a.rstrip(")") or "/") in ("/", "//") for a in args):
+                return "/"
             continue
         flags = [a for a in args if a.startswith("-") and not a.startswith("--")]
         if prog in GREPS:
@@ -124,6 +138,13 @@ def decide(event: dict) -> str | None:
     return None
 
 
+def _walks_slash(event: dict) -> bool:
+    if event.get("tool_name") != "Bash":
+        return False
+    command = (event.get("tool_input") or {}).get("command") or ""
+    return any(os.path.basename(t[0]) in WALKERS for t in _segments(command))
+
+
 def hook() -> int:
     try:
         event = json.load(sys.stdin)
@@ -134,7 +155,8 @@ def hook() -> int:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",
-            "permissionDecisionReason": REASON.format(root=root),
+            "permissionDecisionReason": (
+                FIND_REASON if _walks_slash(event) else REASON.format(root=root)),
         }}))
     return 0
 
